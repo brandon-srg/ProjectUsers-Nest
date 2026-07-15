@@ -1,4 +1,5 @@
 export enum Status {
     Active = 'active',
-    Inactive = 'inactive'
+    Inactive = 'inactive',
+    Blocked = 'blocked',
 }

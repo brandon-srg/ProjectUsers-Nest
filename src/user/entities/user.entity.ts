@@ -43,14 +43,17 @@ export class User {
   @Column({ nullable: true })
   expiry_date!: Date;
 
-  @Column({ nullable: true })
-  remember_token!: string;
+  @Column({ type: 'varchar', nullable: true })
+  remember_token!: string | null;
 
   @Column({ nullable: true })
   user_info_id!: number;
 
   @Column({ nullable: true })
   role_id!: number;
+
+  @Column({ nullable: true, default: 0 })
+  failed_login_attempts!: number;
 
   @OneToOne(() => UserInfo, { eager: true, cascade: true })
   @JoinColumn({ name: 'user_info_id' })
@@ -65,4 +68,6 @@ export class User {
 
   @UpdateDateColumn()
   updatedAt!: Date;
+
+
 }

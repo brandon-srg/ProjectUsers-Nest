@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { User } from './entities/user.entity';
 import { UserInfo } from './entities/user-info.entity';
+import { PasswordHistory } from './entities/password-history.entity';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { FindUsersDto } from './dto/find-users.dto';
@@ -13,6 +14,8 @@ export class UserRepository {
   constructor(
     @InjectRepository(User)
     private readonly repository: Repository<User>,
+    @InjectRepository(PasswordHistory)
+    private readonly passwordHistoryRepository: Repository<PasswordHistory>,
     private readonly dataSource: DataSource,
   ) {}
 
@@ -112,8 +115,12 @@ export class UserRepository {
   }
 
   async toggleStatus(id: number, currentStatus: Status): Promise<User | null> {
-    const newStatus = currentStatus === Status.Active ? Status.Inactive : Status.Active;
-    await this.repository.update(id, { status: newStatus });
+    if (currentStatus === Status.Blocked) {
+      await this.repository.update(id, { status: Status.Active, failed_login_attempts: 0 });
+    } else {
+      const newStatus = currentStatus === Status.Active ? Status.Inactive : Status.Active;
+      await this.repository.update(id, { status: newStatus });
+    }
     return this.findById(id);
   }
 
@@ -123,4 +130,63 @@ export class UserRepository {
       relations: { userInfo: true, role: true },
     });
   }
+
+  async registerLogin(id: number, Token: string): Promise<void> {
+    await this.repository.update(id, {
+      last_login: new Date(),
+      remember_token: Token,
+    });
+  }
+
+  async logout(id: number){
+    await this.repository.update(id, {
+      remember_token: null, 
+      logout: new Date() 
+    });
+  }
+
+  async incrementFailedLoginAttempts(id: number): Promise<void> {
+    const user = await this.findById(id);
+    if (user) {
+      const newFailedAttempts = user.failed_login_attempts + 1;
+      await this.repository.update(id, { failed_login_attempts: newFailedAttempts });
+      if (newFailedAttempts >= 3) {
+        await this.repository.update(id, { status: Status.Blocked});
+      }
+    }
+  }
+
+  async resetFailedLoginAttempts(id: number): Promise<void> {
+    await this.repository.update(id, { failed_login_attempts: 0 });
+  }
+
+  async getPasswordHistory(userId: number): Promise<PasswordHistory[]> {
+    return this.passwordHistoryRepository.find({
+      where: { user_id: userId },
+      order: { createdAt: 'DESC' },
+      take: 5,
+    });
+  }
+
+  async savePasswordHistory(userId: number, hashedPassword: string): Promise<void> {
+    const count = await this.passwordHistoryRepository.count({ where: { user_id: userId } });
+    if (count >= 5) {
+      const oldest = await this.passwordHistoryRepository.find({
+        where: { user_id: userId },
+        order: { createdAt: 'ASC' },
+        take: 1,
+      });
+      await this.passwordHistoryRepository.delete(oldest[0].id);
+    }
+    const record = this.passwordHistoryRepository.create({ user_id: userId, password: hashedPassword });
+    await this.passwordHistoryRepository.save(record);
+  }
+
+  async updatePassword(userId: number, hashedPassword: string): Promise<void> {
+    await this.repository.update(userId, {
+      password: hashedPassword,
+      last_change_password: new Date(),
+    });
+  }
+
 }
